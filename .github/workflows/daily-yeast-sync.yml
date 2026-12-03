@@ -1,0 +1,49 @@
+name: Wake Qoder literature updates
+on:
+  schedule:
+    # Includes 23:30 and 11:30 UTC (07:30 and 19:30 Beijing).
+    # Qoder claims each harvest once. Later ticks can recover a delayed run.
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Which Qoder task to wake'
+        type: choice
+        options: [both, harvest, enrich]
+        default: both
+permissions: {}
+concurrency:
+  group: yeast-daily-sync
+  cancel-in-progress: false
+jobs:
+  wake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Wake the Qoder functions
+        shell: bash
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          MODE: ${{ inputs.mode || 'both' }}
+        run: |
+          node --input-type=module <<'JS'
+          const endpoint = 'https://yeast-daily-f14q2jed7u0.qoder.zone/functions/v1/app/daily-sync';
+          if (!process.env.CRON_SECRET) throw new Error('Missing repository secret CRON_SECRET');
+          const modes = process.env.MODE === 'both' ? ['harvest','enrich'] : [process.env.MODE];
+          for (const mode of modes) {
+            if (!['harvest','enrich'].includes(mode)) throw new Error('Unknown mode');
+            try {
+              const response = await fetch(endpoint + '?mode=' + mode, {
+                method:'POST', redirect:'error', signal:AbortSignal.timeout(90000),
+                headers:{Authorization:'Bearer ' + process.env.CRON_SECRET, Origin:new URL(endpoint).origin, Accept:'application/json'},
+              });
+              const result = await response.json().catch(() => ({}));
+              const status = ['idle','disabled','success','partial','failed'].includes(result.status) ? result.status : 'unknown';
+              console.log(mode, response.status, status);
+              if (!response.ok || ['failed','partial','unknown'].includes(status)) process.exitCode = 1;
+            } catch {
+              console.error(mode, 'Qoder request did not complete');
+              process.exitCode = 1;
+            }
+          }
+          JS
