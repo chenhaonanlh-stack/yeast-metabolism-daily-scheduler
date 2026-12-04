@@ -3,7 +3,9 @@ on:
   schedule:
     # Includes 23:30 and 11:30 UTC (07:30 and 19:30 Beijing).
     # Qoder claims each harvest once. Later ticks can recover a delayed run.
-    - cron: '*/10 * * * *'
+    - cron: '30 11,23 * * *'
+    - cron: '30 0-10,12-22 * * *'
+    - cron: '0,10,20,40,50 * * * *'
   workflow_dispatch:
     inputs:
       mode:
